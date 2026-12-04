@@ -81,8 +81,22 @@ class NotificationKit:
 				'header': {'template': 'blue', 'title': {'content': title, 'tag': 'plain_text'}},
 			},
 		}
-		with httpx.Client(timeout=30.0) as client:
-			client.post(self.feishu_webhook, json=data)
+		try:
+			with httpx.Client(timeout=30.0) as client:
+				response = client.post(self.feishu_webhook, json=data)
+		except httpx.RequestError:
+			raise RuntimeError('无法连接飞书 Webhook。') from None
+		if not response.is_success:
+			raise RuntimeError(f'飞书 Webhook 返回 HTTP {response.status_code}。')
+		try:
+			result = response.json()
+		except ValueError:
+			raise RuntimeError('飞书 Webhook 返回了无效的 JSON。') from None
+		code = result.get('code', result.get('StatusCode')) if isinstance(result, dict) else None
+		if type(code) is not int:
+			raise RuntimeError('飞书 Webhook 未返回状态码。')
+		if code != 0:
+			raise RuntimeError(f'飞书 Webhook 拒绝消息，错误码 {code}。')
 
 	def send_wecom(self, title: str, content: str):
 		if not self.weixin_webhook:

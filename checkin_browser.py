@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Sign in and check in through the AnyRouter website."""
 
+import os
 import re
 
 from playwright.sync_api import Browser, Error, expect, sync_playwright
@@ -12,7 +13,7 @@ SIGN_IN_URL = f'{ORIGIN}/sign-in'
 PROFILE_URL = f'{ORIGIN}/profile'
 
 
-def check_in(browser: Browser, account: AccountConfig) -> None:
+def check_in(browser: Browser, account: AccountConfig) -> str:
 	with browser.new_context(locale='zh-CN') as context:
 		page = context.new_page()
 		page.goto(SIGN_IN_URL, wait_until='domcontentloaded')
@@ -30,30 +31,38 @@ def check_in(browser: Browser, account: AccountConfig) -> None:
 		expect(checked_in.or_(check_in_now).first).to_be_visible(timeout=30000)
 		if checked_in.is_visible():
 			expect(checked_in).to_be_disabled()
-			print('今日已签到。')
-			return
+			return '今日已签到。'
 
 		check_in_now.click()
 		expect(checked_in).to_be_disabled(timeout=30000)
-		print('今日签到成功。')
+		return '今日签到成功。'
+
+
+def report(summary: str) -> None:
+	print(summary)
+	if output_path := os.getenv('GITHUB_OUTPUT'):
+		with open(output_path, 'a', encoding='utf-8') as output:
+			print(f'summary={summary}', file=output)
 
 
 def main() -> int:
 	accounts = load_accounts_config()
 	if not accounts or any(account.provider != 'anyrouter' for account in accounts):
-		print('请在 ANYROUTER_ACCOUNTS 中配置 AnyRouter 账号。')
+		report('签到未执行，请检查 AnyRouter 账号配置。')
 		return 1
 
+	results = []
 	failed = False
 	with sync_playwright() as playwright:
 		with playwright.chromium.launch() as browser:
 			for index, account in enumerate(accounts, start=1):
-				print(f'账号 {index}')
 				try:
-					check_in(browser, account)
+					status = check_in(browser, account)
 				except (AssertionError, Error):
-					print('未能通过官网确认签到状态。请检查登录验证和个人资料页。')
+					status = '签到失败，未能通过官网确认签到状态。'
 					failed = True
+				results.append(f'账号 {index} {status}')
+	report(' '.join(results))
 	return int(failed)
 
 

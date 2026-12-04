@@ -23,6 +23,7 @@ jobs:
           persist-credentials: false
 
       - uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b
+        id: setup-uv
 
       - name: 安装依赖
         run: |
@@ -30,6 +31,23 @@ jobs:
           uv run --no-sync playwright install --with-deps --only-shell chromium
 
       - name: 执行签到
+        id: checkin
         env:
           ANYROUTER_ACCOUNTS: ${{ secrets.ANYROUTER_ACCOUNTS }}
         run: uv run --no-sync checkin_browser.py
+
+      - name: 发送飞书通知
+        if: ${{ !cancelled() && steps.setup-uv.outcome == 'success' }}
+        env:
+          FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK }}
+          CHECKIN_SUMMARY: ${{ steps.checkin.outputs.summary || '签到未完成，请查看运行日志。' }}
+        run: |
+          uv run --locked --no-dev python - <<'PY'
+          import os
+          from utils.notify import notify
+
+          summary = os.environ['CHECKIN_SUMMARY']
+          run_url = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
+          notify.send_feishu('AnyRouter 自动签到', f'{summary}\n\n[查看 GitHub Actions 运行记录]({run_url})')
+          print('飞书已接收签到通知。')
+          PY
