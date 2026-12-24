@@ -34,9 +34,19 @@ def check_in(browser: Browser, account: AccountConfig) -> str:
 			stage = '定位密码输入框'
 			page.get_by_label(PASSWORD_FIELD_NAME).fill(account.password)
 			stage = '提交登录表单'
-			page.get_by_role('button', name=LOGIN_BUTTON_NAME).click()
-			stage = '等待登录成功'
-			expect(username_field).to_have_count(0, timeout=30000)
+			with page.expect_response(
+				lambda response: urlsplit(response.url).path.endswith('/api/user/login'), timeout=30000
+			) as login_response_info:
+				page.get_by_role('button', name=LOGIN_BUTTON_NAME).click()
+			login_response = login_response_info.value
+			if not login_response.ok:
+				raise AssertionError(f'登录接口返回 HTTP {login_response.status}')
+			login_result = login_response.json()
+			if not isinstance(login_result, dict) or not login_result.get('success'):
+				message = (
+					login_result.get('message', '登录接口未返回成功状态') if isinstance(login_result, dict) else ''
+				)
+				raise AssertionError(f'登录接口未成功：{str(message)[:160]}')
 
 			stage = '打开个人资料页'
 			page.goto(PROFILE_URL, wait_until='domcontentloaded')
