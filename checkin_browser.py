@@ -3,6 +3,7 @@
 
 import os
 import re
+from urllib.parse import urlsplit
 
 from playwright.sync_api import Browser, Error, expect, sync_playwright
 
@@ -20,28 +21,44 @@ CHECK_IN_NOW_BUTTON_NAME = re.compile(r'^(?:立即签到|Check[- ]in now)$', re.
 
 
 def check_in(browser: Browser, account: AccountConfig) -> str:
-	with browser.new_context(locale='zh-CN') as context:
-		page = context.new_page()
-		page.goto(SIGN_IN_URL, wait_until='domcontentloaded')
-		expect(page).to_have_url(SIGN_IN_URL, timeout=30000)
-		page.get_by_role('textbox', name=USERNAME_FIELD_NAME).fill(account.username)
-		page.get_by_label(PASSWORD_FIELD_NAME).fill(account.password)
-		page.get_by_role('button', name=LOGIN_BUTTON_NAME).click()
-		expect(page).to_have_url(re.compile(r'^https://anyrouter\.top/dashboard(?:/|$)'), timeout=30000)
+	stage = '创建登录页面'
+	page = None
+	try:
+		with browser.new_context(locale='zh-CN') as context:
+			page = context.new_page()
+			page.goto(SIGN_IN_URL, wait_until='domcontentloaded')
+			expect(page).to_have_url(SIGN_IN_URL, timeout=30000)
+			stage = '定位用户名输入框'
+			username_field = page.get_by_role('textbox', name=USERNAME_FIELD_NAME)
+			username_field.fill(account.username)
+			stage = '定位密码输入框'
+			page.get_by_label(PASSWORD_FIELD_NAME).fill(account.password)
+			stage = '提交登录表单'
+			page.get_by_role('button', name=LOGIN_BUTTON_NAME).click()
+			stage = '等待登录成功'
+			expect(username_field).to_have_count(0, timeout=30000)
 
-		page.goto(PROFILE_URL, wait_until='domcontentloaded')
-		main = page.get_by_role('main')
-		expect(main.get_by_role('heading', name=CHECK_IN_HEADING_NAME)).to_be_visible(timeout=30000)
-		checked_in = main.get_by_role('button', name=CHECKED_IN_BUTTON_NAME)
-		check_in_now = main.get_by_role('button', name=CHECK_IN_NOW_BUTTON_NAME)
-		expect(checked_in.or_(check_in_now).first).to_be_visible(timeout=30000)
-		if checked_in.is_visible():
-			expect(checked_in).to_be_disabled()
-			return '今日已签到。'
+			stage = '打开个人资料页'
+			page.goto(PROFILE_URL, wait_until='domcontentloaded')
+			main = page.get_by_role('main')
+			stage = '查找每日签到区域'
+			expect(main.get_by_role('heading', name=CHECK_IN_HEADING_NAME)).to_be_visible(timeout=30000)
+			checked_in = main.get_by_role('button', name=CHECKED_IN_BUTTON_NAME)
+			check_in_now = main.get_by_role('button', name=CHECK_IN_NOW_BUTTON_NAME)
+			expect(checked_in.or_(check_in_now).first).to_be_visible(timeout=30000)
+			if checked_in.is_visible():
+				expect(checked_in).to_be_disabled()
+				return '今日已签到。'
 
-		check_in_now.click()
-		expect(checked_in).to_be_disabled(timeout=30000)
-		return '今日签到成功。'
+			stage = '提交签到'
+			check_in_now.click()
+			expect(checked_in).to_be_disabled(timeout=30000)
+			return '今日签到成功。'
+	except (AssertionError, Error) as error:
+		page_path = urlsplit(page.url).path if page else '(页面未创建)'
+		message = str(error).splitlines()
+		detail = message[0].strip()[:160] if message else type(error).__name__
+		raise AssertionError(f'{stage}，页面路径 {page_path}，{detail}') from error
 
 
 def report(summary: str) -> None:
