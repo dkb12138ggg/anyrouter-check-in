@@ -46,6 +46,14 @@ def check_in(browser: Browser, account: AccountConfig) -> str:
 			if not login_response.ok:
 				message = login_result.get('message', '') if isinstance(login_result, dict) else ''
 				message = str(message).replace(account.username, '<用户名>').replace(account.password, '<密码>')
+				if isinstance(login_result, dict):
+					code = login_result.get('code') or login_result.get('message_key')
+					if code:
+						message = f'{message}，错误码 {str(code)[:80]}'
+				response_headers = login_response.headers
+				for header_name in ('x-tengine-error', 'server'):
+					if header_value := response_headers.get(header_name):
+						message = f'{message}，{header_name}={header_value[:80]}'
 				if not message:
 					message = login_response.headers.get('content-type', '响应未包含 JSON 错误信息')
 				raise AssertionError(f'登录接口返回 HTTP {login_response.status}，{message[:160]}')
