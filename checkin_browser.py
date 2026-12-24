@@ -11,6 +11,12 @@ from utils.config import AccountConfig, load_accounts_config
 ORIGIN = 'https://anyrouter.top'
 SIGN_IN_URL = f'{ORIGIN}/sign-in'
 PROFILE_URL = f'{ORIGIN}/profile'
+USERNAME_FIELD_NAME = re.compile(r'^(?:用户名或电子邮件|Username or Email)$', re.IGNORECASE)
+PASSWORD_FIELD_NAME = re.compile(r'^(?:密码|Password)$', re.IGNORECASE)
+LOGIN_BUTTON_NAME = re.compile(r'^(?:登录|Sign in|Log in|Login)$', re.IGNORECASE)
+CHECK_IN_HEADING_NAME = re.compile(r'^(?:每日签到|Daily Check-in)$', re.IGNORECASE)
+CHECKED_IN_BUTTON_NAME = re.compile(r'^(?:已签到|Checked in|Already checked in today)$', re.IGNORECASE)
+CHECK_IN_NOW_BUTTON_NAME = re.compile(r'^(?:立即签到|Check[- ]in now)$', re.IGNORECASE)
 
 
 def check_in(browser: Browser, account: AccountConfig) -> str:
@@ -18,16 +24,16 @@ def check_in(browser: Browser, account: AccountConfig) -> str:
 		page = context.new_page()
 		page.goto(SIGN_IN_URL, wait_until='domcontentloaded')
 		expect(page).to_have_url(SIGN_IN_URL, timeout=30000)
-		page.get_by_role('textbox', name='用户名或电子邮件', exact=True).fill(account.username)
-		page.get_by_label('密码', exact=True).fill(account.password)
-		page.get_by_role('button', name='登录', exact=True).click()
+		page.get_by_role('textbox', name=USERNAME_FIELD_NAME).fill(account.username)
+		page.get_by_label(PASSWORD_FIELD_NAME).fill(account.password)
+		page.get_by_role('button', name=LOGIN_BUTTON_NAME).click()
 		expect(page).to_have_url(re.compile(r'^https://anyrouter\.top/dashboard(?:/|$)'), timeout=30000)
 
 		page.goto(PROFILE_URL, wait_until='domcontentloaded')
 		main = page.get_by_role('main')
-		expect(main.get_by_role('heading', name='每日签到', exact=True)).to_be_visible(timeout=30000)
-		checked_in = main.get_by_role('button', name='已签到', exact=True)
-		check_in_now = main.get_by_role('button', name='立即签到', exact=True)
+		expect(main.get_by_role('heading', name=CHECK_IN_HEADING_NAME)).to_be_visible(timeout=30000)
+		checked_in = main.get_by_role('button', name=CHECKED_IN_BUTTON_NAME)
+		check_in_now = main.get_by_role('button', name=CHECK_IN_NOW_BUTTON_NAME)
 		expect(checked_in.or_(check_in_now).first).to_be_visible(timeout=30000)
 		if checked_in.is_visible():
 			expect(checked_in).to_be_disabled()
@@ -58,8 +64,13 @@ def main() -> int:
 			for index, account in enumerate(accounts, start=1):
 				try:
 					status = check_in(browser, account)
-				except (AssertionError, Error):
-					status = '签到失败，未能通过官网确认签到状态。'
+				except (AssertionError, Error) as error:
+					details = str(error).splitlines()
+					detail = details[0].strip()[:200] if details else ''
+					failure = type(error).__name__
+					if detail:
+						failure = f'{failure}: {detail}'
+					status = f'签到失败（{failure}）'
 					failed = True
 				results.append(f'账号 {index} {status}')
 	report(' '.join(results))
