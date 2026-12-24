@@ -39,9 +39,16 @@ def check_in(browser: Browser, account: AccountConfig) -> str:
 			) as login_response_info:
 				page.get_by_role('button', name=LOGIN_BUTTON_NAME).click()
 			login_response = login_response_info.value
+			try:
+				login_result = login_response.json()
+			except Error:
+				login_result = {}
 			if not login_response.ok:
-				raise AssertionError(f'登录接口返回 HTTP {login_response.status}')
-			login_result = login_response.json()
+				message = login_result.get('message', '') if isinstance(login_result, dict) else ''
+				message = str(message).replace(account.username, '<用户名>').replace(account.password, '<密码>')
+				if not message:
+					message = login_response.headers.get('content-type', '响应未包含 JSON 错误信息')
+				raise AssertionError(f'登录接口返回 HTTP {login_response.status}，{message[:160]}')
 			if not isinstance(login_result, dict) or not login_result.get('success'):
 				message = (
 					login_result.get('message', '登录接口未返回成功状态') if isinstance(login_result, dict) else ''
